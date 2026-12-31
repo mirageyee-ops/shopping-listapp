@@ -53,6 +53,7 @@
     padding: 0.6rem 1.1rem;
   }
   #add-btn:hover { background: #0062c1; }
+  #add-btn:disabled { background: #a1a1a6; cursor: not-allowed; }
   ul {
     list-style: none;
     margin: 0;
@@ -104,16 +105,30 @@
     <ul id="list"></ul>
   </div>
 
-<script>
-  const STORAGE_KEY = "shopping-list";
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+  const SUPABASE_URL = "https://dfovbeqlnbpijfmqmxbm.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_K7b5yE-qWkoYC2tyZ0nDcA_7JIlfSWM";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
   const input = document.getElementById("new-item");
   const addBtn = document.getElementById("add-btn");
   const listEl = document.getElementById("list");
 
-  let items = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+  let items = [];
 
-  function save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  async function load() {
+    const { data, error } = await supabase
+      .from("shopping_items")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error(error);
+      return;
+    }
+    items = data;
+    render();
   }
 
   function render() {
@@ -125,16 +140,20 @@
       listEl.appendChild(empty);
       return;
     }
-    items.forEach((item, idx) => {
+    items.forEach((item) => {
       const li = document.createElement("li");
       if (item.done) li.classList.add("done");
 
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = item.done;
-      cb.addEventListener("change", () => {
-        items[idx].done = cb.checked;
-        save();
+      cb.addEventListener("change", async () => {
+        const { error } = await supabase
+          .from("shopping_items")
+          .update({ done: cb.checked })
+          .eq("id", item.id);
+        if (error) { console.error(error); return; }
+        item.done = cb.checked;
         render();
       });
 
@@ -145,9 +164,13 @@
       const del = document.createElement("button");
       del.className = "delete-btn";
       del.textContent = "✕";
-      del.addEventListener("click", () => {
-        items.splice(idx, 1);
-        save();
+      del.addEventListener("click", async () => {
+        const { error } = await supabase
+          .from("shopping_items")
+          .delete()
+          .eq("id", item.id);
+        if (error) { console.error(error); return; }
+        items = items.filter((x) => x.id !== item.id);
         render();
       });
 
@@ -156,12 +179,19 @@
     });
   }
 
-  function addItem() {
+  async function addItem() {
     const text = input.value.trim();
     if (!text) return;
-    items.push({ text, done: false });
+    addBtn.disabled = true;
+    const { data, error } = await supabase
+      .from("shopping_items")
+      .insert({ text, done: false })
+      .select()
+      .single();
+    addBtn.disabled = false;
+    if (error) { console.error(error); return; }
+    items.push(data);
     input.value = "";
-    save();
     render();
     input.focus();
   }
@@ -171,7 +201,7 @@
     if (e.key === "Enter") addItem();
   });
 
-  render();
+  load();
 </script>
 </body>
 </html>
